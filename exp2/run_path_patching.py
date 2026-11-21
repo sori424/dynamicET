@@ -120,7 +120,9 @@ def build_argparser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Optional JSONL clean/corrupt prompt pairs. Without this option, "
-            "deterministic BOXES prompt pairs are generated locally."
+            "deterministic BOXES prompt pairs are generated locally. These "
+            "defaults are not a verified regeneration of the recovered Gemma "
+            "reference scores; see README.md."
         ),
     )
     parser.add_argument("--num-samples", "--num_samples", type=int, default=100)
@@ -171,6 +173,11 @@ def build_argparser() -> argparse.ArgumentParser:
         "--counterfactual_mode",
         choices=("path_patching_shifted", "same_objects", "new_swap_objects"),
         default="path_patching_shifted",
+        help=(
+            "Corruption for locally generated data only (ignored with --datafile). "
+            "path_patching_shifted cyclically shifts box labels and objects "
+            "together, preserving their bindings and the correct answer."
+        ),
     )
     parser.add_argument(
         "--n-value-fetcher",
@@ -256,7 +263,7 @@ def _run_config(args) -> Dict[str, Any]:
                 "select_circuit", "circuit_json"}
     config = {key: value for key, value in vars(args).items() if key not in excluded}
     config["swap_pair"] = list(args.swap_pair)
-    config["implementation_version"] = 2
+    config["implementation_version"] = 3
     config["data_sha256"] = _file_digest(args.datafile) if args.datafile else None
     return config
 

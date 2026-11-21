@@ -133,8 +133,8 @@ def build_argparser() -> argparse.ArgumentParser:
         default="path_patching_shifted",
         help=(
             "How to build source prompts. The default matches "
-            "run_path_patching.py: vocab.default_context with shifted "
-            "entities/attributes."
+            "run_path_patching.py: cyclically shift box labels and objects "
+            "together, preserving their bindings and the correct answer."
         ),
     )
     parser.add_argument(
