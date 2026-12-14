@@ -171,12 +171,14 @@ def build_argparser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--counterfactual-mode",
         "--counterfactual_mode",
-        choices=("path_patching_shifted", "same_objects", "new_swap_objects"),
+        choices=("path_patching_shifted", "same_objects", "new_swap_objects", "legacy_randomized"),
         default="path_patching_shifted",
         help=(
             "Corruption for locally generated data only (ignored with --datafile). "
             "path_patching_shifted cyclically shifts box labels and objects "
-            "together, preserving their bindings and the correct answer."
+            "together, preserving their bindings and the correct answer. "
+            "legacy_randomized resamples both labels and objects with --seed "
+            "and requires --num-boxes 2 --prompt-format raw."
         ),
     )
     parser.add_argument(
@@ -263,6 +265,8 @@ def _run_config(args) -> Dict[str, Any]:
                 "select_circuit", "circuit_json"}
     config = {key: value for key, value in vars(args).items() if key not in excluded}
     config["swap_pair"] = list(args.swap_pair)
+    if args.counterfactual_mode == "legacy_randomized":
+        config["objects_sha256"] = _file_digest(PROJECT_ROOT / "dynamicet_data" / "objects.csv")
     config["implementation_version"] = 3
     config["data_sha256"] = _file_digest(args.datafile) if args.datafile else None
     return config
@@ -325,6 +329,10 @@ def _atomic_json_dump(payload: Dict[str, Any], path: Path) -> None:
 
 
 def _validate_args(args: argparse.Namespace) -> None:
+    if args.counterfactual_mode == "legacy_randomized":
+        if args.datafile is not None or args.num_boxes != 2 or args.prompt_format != "raw":
+            raise ValueError("legacy_randomized requires --num-boxes 2 --prompt-format raw "
+                             "and cannot be combined with --datafile.")
     if args.num_samples <= 0:
         raise ValueError("--num-samples must be positive.")
     if args.batch_size <= 0:
@@ -386,6 +394,29 @@ def _build_dataloader(args, *, model, tokenizer, torch_module, DataLoader, pp_ut
     from exp2.eval_data import build_box_dataset
 
     resolved_prompt_format = resolve_prompt_format(args.model_name, args.prompt_format)
+    if args.counterfactual_mode == "legacy_randomized":
+        from exp2.eval_data import quiet_build_example_refactored
+        from exp2.legacy_corruption import randomized_sources
+
+        vocab = load_vocab(args.vocab_tag, args.model_name, split=args.vocab_split,
+                           tokenizer=tokenizer)
+        context = vocab.default_context(num_entities=2, swap_pair=args.swap_pair,
+                                        query_name=args.query_name)
+        tokens, answers, _, _ = quiet_build_example_refactored(
+            datascience, batch_size=args.num_samples, vocab=vocab, num_entities=2,
+            context=context, prompt_id_start=args.prompt_id_start,
+            template_context={"query_name": args.query_name, "raw_query_name": None},
+            template_type=args.template_type,
+        )
+        dataset = pp_utils._build_dataset_from_clean_only_pretokenized(
+            tokenizer, {"base_tokens": tokens, "labels": answers[:, args.query_name]},
+            args.num_samples,
+            corrupt_prompts_fn=lambda prompts: randomized_sources(
+                prompts, pp_utils._default_object_pool(), args.seed
+            ),
+        )
+        return DataLoader(dataset, batch_size=args.batch_size, shuffle=False), "raw"
+
     dataset = build_box_dataset(
         torch_module=torch_module,
         pp_utils=pp_utils,
@@ -479,7 +510,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "query_name": args.query_name,
         "prompt_id_start": args.prompt_id_start,
         "swap_pair": list(args.swap_pair),
-        "counterfactual_mode": args.counterfactual_mode,
+        "counterfactual_mode": None if args.datafile else args.counterfactual_mode,
         "resume": args.resume,
         "stop_after": args.stop_after,
         "score_definition": "mean((patched_probability-clean_probability)/clean_probability)",

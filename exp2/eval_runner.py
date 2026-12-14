@@ -283,8 +283,18 @@ def evaluate_one_model(args, binding_root: Path, model_folder: str) -> Dict[str,
         }
     )
 
+    # The evaluation CLI cannot tell us how external score files were produced.
+    manifest = results_dir / "path_patching_metadata.json"
+    discovery_config = None
+    if manifest.is_file():
+        discovery_config = json.loads(manifest.read_text(encoding="utf-8")).get("run_config")
+        if discovery_config and discovery_config.get("data_sha256"):
+            discovery_config["counterfactual_mode"] = None  # external JSONL
+
     output: Dict[str, Any] = {
         **base_output,
+        "discovery_config": discovery_config,
+        "evaluation_counterfactual_mode": None if args.no_model_eval else args.counterfactual_mode,
         "component_count": len(components),
         "component_count_by_position": component_count_by_position(components),
         "components": [asdict(component) for component in components],

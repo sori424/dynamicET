@@ -338,6 +338,8 @@ def _build_dataset_from_clean_only_pretokenized(
     tokenizer: PreTrainedTokenizerBase,
     token_data: Mapping[str, Any],
     num_samples: int,
+    *,
+    corrupt_prompts_fn=_generate_corrupt_prompts_from_anchor_prompts,
 ) -> Dataset:
     required_keys = {"base_tokens", "labels"}
     missing = required_keys.difference(token_data.keys())
@@ -369,7 +371,7 @@ def _build_dataset_from_clean_only_pretokenized(
         _decode_prompt_from_tokens(tokenizer, tokens, int(last_idx.item()))
         for tokens, last_idx in zip(base_tokens, base_last_token_indices)
     ]
-    corrupt_prompts = _generate_corrupt_prompts_from_anchor_prompts(clean_prompts)
+    corrupt_prompts = corrupt_prompts_fn(clean_prompts)
     source_tokens, source_last_token_indices = _encode_prompts(tokenizer, corrupt_prompts)
     base_position_fields = _compute_prompt_position_fields(
         tokenizer,

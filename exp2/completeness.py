@@ -326,6 +326,12 @@ def run_minimality_pruning(
     ablate_non_circuit_positions: bool,
     preserve_all_heads_at_circuit_positions: bool,
 ) -> Tuple[List[CircuitComponent], Dict[str, Any]]:
+    if minimality_criterion == "retention":
+        rule = "retention"
+    elif minimality_criterion == "minimality-py":
+        rule = "signed_drop" if primary_metric in MINIMALITY_RAW_DROP_METRICS else "relative_drop"
+    else:
+        raise ValueError(f"Unknown minimality criterion {minimality_criterion!r}.")
     remaining = list(components)
     removed = []
     initial_metrics = evaluate_metrics(
@@ -358,13 +364,13 @@ def run_minimality_pruning(
         )
         trial_score = metric_value(trial_metrics, primary_metric)
         contribution = current_score - trial_score
-        if minimality_criterion == "retention":
+        if rule == "retention":
             remove_component = trial_score >= current_score * minimality_threshold
             normalized = (
                 contribution / current_score if current_score not in (0.0, -0.0) else math.inf
             )
-        elif minimality_criterion == "minimality-py":
-            if primary_metric in MINIMALITY_RAW_DROP_METRICS:
+        else:
+            if rule == "signed_drop":
                 normalized = contribution
             else:
                 normalized = (
@@ -373,8 +379,6 @@ def run_minimality_pruning(
                     else math.inf
                 )
             remove_component = normalized < minimality_threshold
-        else:
-            raise ValueError(f"Unknown minimality criterion {minimality_criterion!r}.")
 
         if remove_component:
             removed_component = remaining.pop(idx)
@@ -397,6 +401,7 @@ def run_minimality_pruning(
     final_metrics = current_metrics
     return remaining, {
         "criterion": minimality_criterion,
+        "removal_rule": rule,
         "metric_name": primary_metric,
         "threshold": minimality_threshold,
         "initial_component_count": len(components),
